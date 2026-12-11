@@ -16,7 +16,7 @@ export class CharactersService {
   }
 
   async create(createCharacterDto: CreateCharacterDto) {
-    const character: Omit<Character, 'id' > = {
+    const character: Omit<Character, 'id'> & { id?: unknown } = {
       ...createCharacterDto,
       health: Array(createCharacterDto.maxHealth).fill(HealthPoint.Healthy), // full health at the beginning
       willpower: createCharacterDto.maxWillpower,
@@ -25,9 +25,10 @@ export class CharactersService {
       experience: 0,
       armor: { melee: 0, ranged: 0 }
     }
+    delete character.id;
 
     return this.collection.add(character).then(doc => {
-      return { id: doc.id, ...character };
+      return { ...character, id: doc.id };
     });
   }
 
@@ -86,8 +87,8 @@ export class CharactersService {
     const character = querySnapshop.data();
 
     return {
+      ...character,
       id: querySnapshop.id,
-      ...character
     }
   }
 

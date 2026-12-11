@@ -1,25 +1,34 @@
-import { Test, TestingModule } from '@nestjs/testing';
-import { INestApplication } from '@nestjs/common';
+import { INestApplication, ValidationPipe } from '@nestjs/common';
+import { Test } from '@nestjs/testing';
 import * as request from 'supertest';
 import { App } from 'supertest/types';
-import { AppModule } from './../src/app.module';
+import { AppModule } from '../src/app.module';
+import { CharactersService } from '../src/characters/characters.service';
 
-describe('AppController (e2e)', () => {
+describe('Characters API (e2e)', () => {
   let app: INestApplication<App>;
+  const createCharacter = jest.fn();
 
-  beforeEach(async () => {
-    const moduleFixture: TestingModule = await Test.createTestingModule({
+  beforeAll(async () => {
+    const moduleFixture = await Test.createTestingModule({
       imports: [AppModule],
-    }).compile();
+    })
+      .overrideProvider(CharactersService)
+      .useValue({ create: createCharacter })
+      .compile();
 
     app = moduleFixture.createNestApplication();
+    app.useGlobalPipes(new ValidationPipe());
     await app.init();
   });
 
-  it('/ (GET)', () => {
-    return request(app.getHttpServer())
-      .get('/')
-      .expect(200)
-      .expect('Hello World!');
+  afterAll(async () => {
+    await app?.close();
+  });
+
+  it('rejects an incomplete profile before calling the character service', async () => {
+    await request(app.getHttpServer()).post('/characters').send({}).expect(400);
+
+    expect(createCharacter).not.toHaveBeenCalled();
   });
 });
