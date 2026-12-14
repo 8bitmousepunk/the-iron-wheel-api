@@ -31,6 +31,10 @@
 $ npm install
 ```
 
+## Local development with Firebase emulators
+
+With Node.js 22, Java 21 or later, and the Firebase CLI on your path, run `npm ci` and `npm run start:local`. This starts the API on `http://127.0.0.1:3000` with Firebase Auth and Firestore on the `demo-iron-wheel` project. Press Ctrl+C to stop all three. See the [local quickstart](specs/001-campaign-character-sheets/quickstart.md) for authenticated requests and test data.
+
 ## Compile and run the project
 
 ```bash

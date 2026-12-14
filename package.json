@@ -9,6 +9,8 @@
     "build": "nest build",
     "format": "prettier --write \"src/**/*.ts\" \"test/**/*.ts\"",
     "start": "nest start",
+    "start:local": "firebase emulators:exec --project demo-iron-wheel --only auth,firestore \"npm run start:local:api\"",
+    "start:local:api": "ts-node src/main.local.ts",
     "start:dev": "nest start --watch",
     "start:debug": "nest start --debug --watch",
     "start:prod": "node dist/main",

@@ -1,6 +1,6 @@
 # Character Sheets REST Contract
 
-Paths are relative to the existing HTTPS function or the [local validation listener](../quickstart.md). The Functions entry point enables CORS and uses the default Nest validation pipe. All five character operations are available without an authentication header. Read and create responses are JSON. Send JSON request bodies with `Content-Type: application/json`.
+Paths are relative to the existing HTTPS function or the [local validation listener](../quickstart.md). The Functions entry point enables CORS and uses the default Nest validation pipe. All five character operations require a Firebase ID token in the `Authorization: Bearer <token>` header. Read and create responses are JSON. Send JSON request bodies with `Content-Type: application/json`.
 
 | Method and path | Successful response | Behavior |
 | --- | --- | --- |
@@ -35,6 +35,7 @@ Validation is shallow. The Functions wrapper does not enable a field allowlist o
 
 | Case | Current result |
 | --- | --- |
+| Firebase ID token is missing or cannot be verified | `401` |
 | Request fails an applied DTO check | `400` from the Functions entry point's validation pipe |
 | Missing sheet on GET or PATCH | `500` from the standard exception handler because the current service does not map missing records to a specific HTTP error |
 | Other unhandled storage or processing failure | `500` |

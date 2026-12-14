@@ -17,7 +17,14 @@ const createFunction = async (expressInstance): Promise<void> => {
     AppModule,
     new ExpressAdapter(expressInstance),
   );
-  app.enableCors();
+  app.enableCors({
+    origin: [
+      'https://the-iron-wheel.web.app',
+      'https://the-iron-wheel.firebaseapp.com',
+      'http://localhost:4200',
+      'http://127.0.0.1:4200',
+    ],
+  });
   app.useGlobalPipes(new ValidationPipe());
   await app.init();
 };
@@ -28,6 +35,7 @@ functions.setGlobalOptions({
   region: 'europe-central2'
 });
 
-export const api = functions.https.onRequest((request, response) => {
+// Nest handles CORS, including when the Functions emulator enables its default.
+export const api = functions.https.onRequest({ cors: false }, (request, response) => {
   expressServer(request, response);
 });

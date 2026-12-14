@@ -4,38 +4,16 @@ Run from the repository root. The guide uses Node.js 22, npm, the Firebase CLI, 
 
 ## Start a clean emulator and API
 
-In terminal 1:
+Start the Auth and Firestore emulators and the Nest API together. The launcher uses `demo-iron-wheel` and does not require the service-account JSON.
 
 ```sh
 npm ci
-firebase emulators:start --only firestore --project demo-iron-wheel
+npm run start:local
 ```
 
-In terminal 2, start the existing AppModule on loopback with the same validation pipe as the function. This bootstraps Firebase Admin with a demo project ID, so the ignored service-account JSON is unnecessary.
+The API listens on `127.0.0.1:3000`. Firebase Auth listens on `127.0.0.1:9099` and Firestore listens on `127.0.0.1:8080`.
 
-```sh
-FIRESTORE_EMULATOR_HOST=127.0.0.1:8080 node -r ts-node/register <<'NODE'
-const { initializeApp } = require('firebase-admin/app');
-const { NestFactory } = require('@nestjs/core');
-const { ValidationPipe } = require('@nestjs/common');
-const { AppModule } = require('./src/app.module');
-
-async function start() {
-  initializeApp({ projectId: 'demo-iron-wheel' });
-  const app = await NestFactory.create(AppModule);
-  app.enableCors();
-  app.useGlobalPipes(new ValidationPipe());
-  await app.listen(3000, '127.0.0.1');
-}
-
-start().catch((error) => {
-  console.error(error);
-  process.exitCode = 1;
-});
-NODE
-```
-
-Use terminal 3 for the scenarios below, in order. The launcher exercises the real controller, service, validation pipe, and persistence layer on loopback. See the [REST contract](contracts/characters-rest.md) for all response statuses and the [data model](data-model.md) for the sheet fields.
+Use another terminal for the scenarios below, in order. The launcher exercises the real controller, service, validation pipe, and persistence layer on loopback. See the [REST contract](contracts/characters-rest.md) for all response statuses and the [data model](data-model.md) for the sheet fields.
 
 ## Verify empty, create, and retrieve
 
@@ -44,10 +22,20 @@ Both roster views start empty. An incomplete profile gives 400. The first valid 
 ```sh
 set -eu
 base=http://127.0.0.1:3000/characters
-curl -fsS "$base" | jq -e '. == []'
-curl -fsS "$base?compact" | jq -e '. == []'
+id_token=$(curl -fsS 'http://127.0.0.1:9099/identitytoolkit.googleapis.com/v1/accounts:signUp?key=demo-iron-wheel' \
+  -H 'Content-Type: application/json' \
+  -d '{"email":"quickstart@example.test","password":"quickstart-password","returnSecureToken":true}' |
+  jq -er '.idToken')
+api() {
+  curl -H "Authorization: Bearer $id_token" "$@"
+}
 
-status=$(curl -sS -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' \
+status=$(curl -sS -o /dev/null -w '%{http_code}' "$base")
+test "$status" = 401
+api -fsS "$base" | jq -e '. == []'
+api -fsS "$base?compact" | jq -e '. == []'
+
+status=$(api -sS -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' \
   -d '{}' "$base")
 test "$status" = 400
 
@@ -80,7 +68,7 @@ profile=$(cat <<'JSON'
 }
 JSON
 )
-created=$(curl -fsS -H 'Content-Type: application/json' -d "$profile" "$base")
+created=$(api -fsS -H 'Content-Type: application/json' -d "$profile" "$base")
 id=$(printf '%s' "$created" | jq -er '.id | strings | select(length > 0)')
 printf '%s' "$created" | jq -e --argjson profile "$profile" '
   . == ($profile + {
@@ -90,7 +78,7 @@ printf '%s' "$created" | jq -e --argjson profile "$profile" '
     armor: {melee: 0, ranged: 0}
   })
 '
-curl -fsS "$base/$id" | jq -e --argjson created "$created" '. == $created'
+api -fsS "$base/$id" | jq -e --argjson created "$created" '. == $created'
 ```
 
 ## Verify full and compact rosters
@@ -100,15 +88,15 @@ Create a second sheet with the same character name and a portrait. Confirm each 
 ```sh
 second_profile=$(printf '%s' "$profile" |
   jq '. + {playerName: "Taylor", imageUrl: "https://example.com/rowan.png"}')
-second=$(curl -fsS -H 'Content-Type: application/json' -d "$second_profile" "$base")
+second=$(api -fsS -H 'Content-Type: application/json' -d "$second_profile" "$base")
 second_id=$(printf '%s' "$second" | jq -er '.id | strings | select(length > 0)')
 test "$id" != "$second_id"
 
-curl -fsS "$base/$second_id" | jq -e --argjson second "$second" '. == $second'
-curl -fsS "$base" | jq -e --argjson first "$created" --argjson second "$second" '
+api -fsS "$base/$second_id" | jq -e --argjson second "$second" '. == $second'
+api -fsS "$base" | jq -e --argjson first "$created" --argjson second "$second" '
   sort_by(.id) == ([$first, $second] | sort_by(.id))
 '
-curl -fsS "$base?compact=false" | jq -e --arg id "$id" --arg other "$second_id" '
+api -fsS "$base?compact=false" | jq -e --arg id "$id" --arg other "$second_id" '
   sort_by(.id) == (
     [{id: $id, name: "Rowan", playerName: "Morgan"},
      {id: $other, name: "Rowan", playerName: "Taylor", imageUrl: "https://example.com/rowan.png"}]
@@ -122,28 +110,28 @@ curl -fsS "$base?compact=false" | jq -e --arg id "$id" --arg other "$second_id" 
 A dotted edit preserves its neighboring attributes. Replacing the armor map stores exactly the submitted map. An update for the removed ID fails, the remaining sheet stays intact, and repeat removal returns 200.
 
 ```sh
-status=$(curl -fsS -o /dev/null -w '%{http_code}' -X PATCH \
+status=$(api -fsS -o /dev/null -w '%{http_code}' -X PATCH \
   -H 'Content-Type: application/json' \
   -d '{"willpower":3,"attributes.mental.wits":3,"armor":{"melee":1}}' "$base/$id")
 test "$status" = 200
-curl -fsS "$base/$id" | jq -e --argjson before "$created" '
+api -fsS "$base/$id" | jq -e --argjson before "$created" '
   . == ($before | .willpower = 3 | .attributes.mental.wits = 3 | .armor = {melee: 1})
 '
 
-status=$(curl -fsS -o /dev/null -w '%{http_code}' -X DELETE "$base/$id")
+status=$(api -fsS -o /dev/null -w '%{http_code}' -X DELETE "$base/$id")
 test "$status" = 200
-status=$(curl -sS -o /dev/null -w '%{http_code}' "$base/$id")
+status=$(api -sS -o /dev/null -w '%{http_code}' "$base/$id")
 test "$status" = 500
-status=$(curl -sS -o /dev/null -w '%{http_code}' -X PATCH \
+status=$(api -sS -o /dev/null -w '%{http_code}' -X PATCH \
   -H 'Content-Type: application/json' -d '{"willpower":3}' "$base/$id")
 test "$status" = 500
-status=$(curl -fsS -o /dev/null -w '%{http_code}' -X DELETE "$base/$id")
+status=$(api -fsS -o /dev/null -w '%{http_code}' -X DELETE "$base/$id")
 test "$status" = 200
 
-curl -fsS "$base" | jq -e --argjson second "$second" '. == [$second]'
-curl -fsS "$base?compact" | jq -e --arg id "$second_id" '
+api -fsS "$base" | jq -e --argjson second "$second" '. == [$second]'
+api -fsS "$base?compact" | jq -e --arg id "$second_id" '
   . == [{id: $id, name: "Rowan", playerName: "Taylor", imageUrl: "https://example.com/rowan.png"}]
 '
 ```
 
-Successful `jq` checks print `true`. Stop the local launcher and emulator when finished. Start a fresh emulator without import data to repeat the empty-roster scenario. The repository's existing Jest scaffolds do not verify this lifecycle.
+Successful `jq` checks print `true`. Press Ctrl+C in the API terminal to stop the API and emulators. Start a fresh emulator without import data to repeat the empty-roster scenario. The repository's existing Jest scaffolds do not verify this lifecycle.

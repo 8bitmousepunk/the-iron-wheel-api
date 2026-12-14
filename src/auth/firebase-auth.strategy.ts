@@ -11,12 +11,11 @@ export class FirebaseAuthStrategy extends PassportStrategy(Strategy) {
     });
   }
 
-  validate(token) {
-    return auth()
-      .verifyIdToken(token, true)
-      .catch((err) => {
-        console.warn(err);
-        throw new UnauthorizedException();
-      });
+  async validate(token: string) {
+    try {
+      return await auth().verifyIdToken(token, true);
+    } catch {
+      throw new UnauthorizedException();
+    }
   }
 }
